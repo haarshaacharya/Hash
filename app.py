@@ -67,7 +67,10 @@ def info():
 
         if result.returncode != 0:
             raw_err = (result.stderr or "").strip()
-            if "login" in raw_err.lower() or "private" in raw_err.lower():
+            lower_err = raw_err.lower()
+            if "empty media response" in lower_err:
+                err_msg = "This Instagram reel requires login or is unavailable without an account."
+            elif "login" in lower_err or "private" in lower_err:
                 err_msg = "This video is private or restricted. Only public videos can be fetched."
             else:
                 err_msg = "Could not fetch video info. Please verify the URL and try again."
