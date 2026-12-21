@@ -3,6 +3,7 @@ downloads/*
 !downloads/.gitkeep
 downloads/
 download/
+cache/
 *.mp4
 *.webm
 *.mkv

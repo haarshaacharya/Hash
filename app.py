@@ -7,12 +7,16 @@ import uuid
 import json
 import shutil
 import re
+import hashlib
+import os
 
 app = Flask(__name__)
 
 ROOT = Path(__file__).resolve().parent
 DOWNLOADS = ROOT / "downloads"
 DOWNLOADS.mkdir(exist_ok=True)
+CACHE = ROOT / "cache"
+CACHE.mkdir(exist_ok=True)
 
 ALLOWED_HOSTS = {
     "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be",
@@ -169,6 +173,151 @@ def get_font_file():
     return None
 
 
+def build_cache_key(url, media_format, quality="best", audio="with",
+                   audio_quality="320", extra=None):
+    """Create a stable key for one exact media output configuration."""
+    cache_config = {
+        "url": url,
+        "format": media_format,
+        "quality": quality,
+        "audio": audio,
+        "audio_quality": audio_quality,
+        "extra": extra or {},
+    }
+    encoded = json.dumps(cache_config, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def find_cached_file(cache_key, extension):
+    cache_file = CACHE / f"{cache_key}{extension}"
+    if cache_file.is_file() and cache_file.stat().st_size > 0:
+        return cache_file
+    return None
+
+
+def cache_output(source_file, cache_key, extension):
+    """Store one canonical copy and remove the temporary copy when safe."""
+    canonical = CACHE / f"{cache_key}{extension}"
+    if canonical.is_file() and canonical.stat().st_size > 0:
+        try:
+            if Path(source_file).resolve() != canonical.resolve():
+                Path(source_file).unlink(missing_ok=True)
+        except Exception:
+            pass
+        return canonical
+
+    source = Path(source_file)
+    try:
+        os.link(source, canonical)
+    except Exception:
+        shutil.copy2(source, canonical)
+    try:
+        if source.resolve() != canonical.resolve():
+            source.unlink(missing_ok=True)
+    except Exception:
+        pass
+    return canonical
+
+
+def cleanup_download_job(job):
+    """Remove temporary yt-dlp/FFmpeg files after the canonical cache copy exists."""
+    for temporary in DOWNLOADS.glob(f"{job}*"):
+        if temporary.is_file():
+            try:
+                temporary.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+
+def compress_mp4(source_file, target_file, ffmpeg_exe, keep_audio=True):
+    """Re-encode an MP4 for maximum storage savings and keep it only when smaller."""
+    if not ffmpeg_exe:
+        return None
+
+    source = Path(source_file)
+    target = Path(target_file)
+    cmd = [
+        ffmpeg_exe,
+        "-y",
+        "-i", str(source),
+        "-c:v", "libx264",
+        "-preset", "slow",
+        "-vf", "scale='min(480,iw)':'min(480,ih)':force_original_aspect_ratio=decrease",
+        "-r", "24",
+        "-b:v", "350k",
+        "-maxrate", "380k",
+        "-bufsize", "760k",
+        "-crf", "35",
+        "-pix_fmt", "yuv420p",
+    ]
+    if keep_audio:
+        cmd.extend(["-c:a", "aac", "-b:a", "64k"])
+    else:
+        cmd.append("-an")
+    cmd.extend(["-movflags", "+faststart", str(target)])
+
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        if result.returncode == 0 and target.exists() and target.stat().st_size > 0:
+            if target.stat().st_size < source.stat().st_size:
+                return target
+            try:
+                target.unlink(missing_ok=True)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return None
+
+
+def write_cache_metadata(cache_file, original_size, compressed_size):
+    metadata_file = CACHE / f"{Path(cache_file).stem}.json"
+    metadata_file.write_text(json.dumps({
+        "original_bytes": original_size,
+        "compressed_bytes": compressed_size,
+    }), encoding="utf-8")
+
+
+def read_cache_metadata(cache_file):
+    metadata_file = CACHE / f"{Path(cache_file).stem}.json"
+    try:
+        return json.loads(metadata_file.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def purge_old_cache():
+    """Invalidate cache entries created by the old compression implementation."""
+    for cache_file in CACHE.iterdir():
+        if cache_file.is_file():
+            try:
+                cache_file.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+
+purge_old_cache()
+
+
+def send_cached_file(cache_file, download_name, mimetype, cache_status):
+    response = send_file(
+        cache_file,
+        as_attachment=True,
+        download_name=download_name,
+        mimetype=mimetype,
+    )
+    response.headers["X-Hash-Cache"] = cache_status
+    metadata = read_cache_metadata(cache_file)
+    response.headers["X-Original-Size"] = str(
+        metadata.get("original_bytes", cache_file.stat().st_size) if metadata else cache_file.stat().st_size
+    )
+    response.headers["X-Compressed-Size"] = str(
+        metadata.get("compressed_bytes", cache_file.stat().st_size) if metadata else cache_file.stat().st_size
+    )
+    response.headers["X-Compression-Mode"] = "maximum-kb-v1"
+    return response
+
+
 @app.post("/api/download")
 def download():
     data = request.get_json(silent=True) or {}
@@ -217,6 +366,18 @@ def download():
         new_text = str(data.get("new_text", "")).strip()
         text_color = str(data.get("text_color", "white")).lower()
         text_size = int(data.get("text_size", 34))
+
+        edit_extra = {
+            "compression": "maximum-kb-v1",
+            "logo": [logo_enabled, logo_x_pct, logo_y_pct, logo_w_pct, logo_h_pct, logo_method],
+            "text": [text_enabled, text_x_pct, text_y_pct, text_w_pct, text_h_pct,
+                     text_method, text_action, new_text, text_color, text_size],
+        }
+        edit_cache_key = build_cache_key(url, "edit", extra=edit_extra)
+        edit_cached = find_cached_file(edit_cache_key, ".mp4")
+        if edit_cached:
+            download_name = f"{clean_title}_clean.mp4" if clean_title else "reel_clean.mp4"
+            return send_cached_file(edit_cached, download_name, "video/mp4", "hit")
 
         output = str(DOWNLOADS / f"{job}.%(ext)s")
         selector = "bestvideo+bestaudio/best"
@@ -371,12 +532,19 @@ def download():
                 return jsonify(error="Editing filters could not be applied. Try adjusting coordinates."), 500
 
             download_name = f"{clean_title}_clean.mp4" if clean_title else "reel_clean.mp4"
-            return send_file(
+            original_size = cleaned_path.stat().st_size
+            compressed_path = compress_mp4(
                 cleaned_path,
-                as_attachment=True,
-                download_name=download_name,
-                mimetype="video/mp4"
+                DOWNLOADS / f"{job}_compressed.mp4",
+                ffmpeg_exe,
+                keep_audio=True,
             )
+            if compressed_path:
+                cleaned_path = compressed_path
+            cached_path = cache_output(cleaned_path, edit_cache_key, ".mp4")
+            write_cache_metadata(cached_path, original_size, cached_path.stat().st_size)
+            cleanup_download_job(job)
+            return send_cached_file(cached_path, download_name, "video/mp4", "miss")
 
         except subprocess.TimeoutExpired:
             return jsonify(error="Reel editing timed out. Try a shorter video."), 504
@@ -389,6 +557,14 @@ def download():
     if media_format == "mp3":
         bitrate_map = {"320": "320k", "256": "256k", "192": "192k", "128": "128k"}
         target_bitrate = bitrate_map.get(audio_quality, "320k")
+        mp3_cache_key = build_cache_key(
+            url, "mp3", audio_quality=audio_quality
+        )
+        mp3_cached = find_cached_file(mp3_cache_key, ".mp3")
+        if mp3_cached:
+            download_name = f"{clean_title}.mp3" if clean_title else f"audio_{audio_quality}k.mp3"
+            return send_cached_file(mp3_cached, download_name, "audio/mpeg", "hit")
+
         output = str(DOWNLOADS / f"{job}.%(ext)s")
 
         cmd = [
@@ -467,12 +643,9 @@ def download():
             else:
                 download_name = f"audio_{audio_quality}k.mp3"
 
-            return send_file(
-                file_path,
-                as_attachment=True,
-                download_name=download_name,
-                mimetype="audio/mpeg"
-            )
+            cached_path = cache_output(file_path, mp3_cache_key, ".mp3")
+            cleanup_download_job(job)
+            return send_cached_file(cached_path, download_name, "audio/mpeg", "miss")
 
         except subprocess.TimeoutExpired:
             return jsonify(error="Audio download timed out. Try again with a shorter track."), 504
@@ -483,6 +656,27 @@ def download():
     # MP4 VIDEO DOWNLOAD WORKFLOW
     # =========================================================
     upscale_to_2k = quality in ("1440", "2k")
+    mp4_extra = {"upscale": upscale_to_2k, "compression": "maximum-kb-v1"}
+    mp4_cache_key = build_cache_key(
+        url,
+        "mp4",
+        quality=quality,
+        audio=audio,
+        extra=mp4_extra,
+    )
+    mp4_cached = find_cached_file(mp4_cache_key, ".mp4")
+    if mp4_cached:
+        quality_suffix = f"_{quality}p" if quality in ("720", "1080") else ("_2K" if upscale_to_2k else "")
+        sound_suffix = "" if with_sound else "_no_sound"
+        if clean_title:
+            download_name = f"{clean_title}{quality_suffix}{sound_suffix}.mp4"
+        elif upscale_to_2k:
+            download_name = f"video_2K{sound_suffix}.mp4"
+        elif not with_sound:
+            download_name = "video_no_sound.mp4"
+        else:
+            download_name = "video.mp4"
+        return send_cached_file(mp4_cached, download_name, "video/mp4", "hit")
 
     if with_sound:
         if quality == "720":
@@ -660,12 +854,20 @@ def download():
         else:
             download_name = f"video{sound_suffix}{file_path.suffix}"
 
-        return send_file(
+        original_size = file_path.stat().st_size
+        compressed_path = compress_mp4(
             file_path,
-            as_attachment=True,
-            download_name=download_name,
-            mimetype="video/mp4"
+            DOWNLOADS / f"{job}_compressed.mp4",
+            ffmpeg_exe,
+            keep_audio=with_sound,
         )
+        if compressed_path:
+            file_path = compressed_path
+
+        cached_path = cache_output(file_path, mp4_cache_key, ".mp4")
+        write_cache_metadata(cached_path, original_size, cached_path.stat().st_size)
+        cleanup_download_job(job)
+        return send_cached_file(cached_path, download_name, "video/mp4", "miss")
 
     except subprocess.TimeoutExpired:
         return jsonify(error="Download timed out. Try a shorter video."), 504

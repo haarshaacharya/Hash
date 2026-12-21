@@ -14,6 +14,8 @@ A modern, high-performance personal video downloader, MP3 audio extractor, and R
 - **Multi-Platform Support**: Instagram Reels, YouTube Videos & Shorts, Facebook Watch, and Pinterest Pins.
 - **One-Click Clipboard**: Instant URL paste button and live platform auto-detection as you type.
 - **Recent Session History**: Built-in history to re-load or review your downloaded MP4, MP3, and cleaned reels.
+- **Local Duplicate Cache**: Repeated downloads with the exact same URL, format, quality, audio, and editing settings reuse one canonical local file instead of downloading or processing it again.
+- **Maximum Storage MP4 Compression**: MP4s are resized to a maximum 480px edge, limited to 350 kbps H.264 video, and 64 kbps AAC audio. A re-encode is accepted only if it is smaller than the original; otherwise the original file is kept. Download status reports original size, compressed size, and savings.
 - **100% Private & Local**: Runs entirely on your local machine with zero external analytics or trackers.
 
 ## Requirements

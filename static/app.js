@@ -971,6 +971,20 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       const blob = await response.blob();
+      const cacheStatus = response.headers.get("X-Hash-Cache");
+      const cacheLabel = cacheStatus === "hit" ? " (reused from local cache)" : "";
+      const originalBytes = Number(response.headers.get("X-Original-Size") || 0);
+      const compressedBytes = Number(response.headers.get("X-Compressed-Size") || 0);
+      let sizeLabel = "";
+      if (selectedFormat !== "mp3" && originalBytes > 0 && compressedBytes > 0) {
+        const formatBytes = (bytes) => {
+          if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+          return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+        };
+        const savedBytes = Math.max(0, originalBytes - compressedBytes);
+        const savedPercent = originalBytes > 0 ? Math.round((savedBytes / originalBytes) * 100) : 0;
+        sizeLabel = ` Original: ${formatBytes(originalBytes)} · Compressed: ${formatBytes(compressedBytes)} · Saved: ${formatBytes(savedBytes)} (${savedPercent}%), maximum storage mode`;
+      }
       const disposition = response.headers.get("Content-Disposition") || "";
       const match = disposition.match(/filename="?([^";]+)"?/i);
       
@@ -995,14 +1009,14 @@ document.addEventListener("DOMContentLoaded", () => {
       URL.revokeObjectURL(objectUrl);
 
       if (selectedFormat === "edit") {
-        setStatus(`Cleaned reel saved successfully as "${filename}"! Check your downloads.`, "success");
+        setStatus(`Cleaned reel saved successfully as "${filename}"${cacheLabel}.${sizeLabel} Check your downloads.`, "success");
         showToast("Watermark removed & clean reel downloaded!");
       } else if (selectedFormat === "mp3") {
-        setStatus(`Download complete! Saved as MP3 audio "${filename}". Check your browser downloads.`, "success");
+        setStatus(`Download complete! Saved as MP3 audio "${filename}"${cacheLabel}. Check your browser downloads.`, "success");
         showToast("MP3 Download completed successfully!");
       } else {
         const successLabel = selectedAudio === "without" ? "Saved without sound" : "Saved with sound";
-        setStatus(`Download complete! ${successLabel} as "${filename}". Check your browser downloads.`, "success");
+        setStatus(`Download complete! ${successLabel} as "${filename}"${cacheLabel}.${sizeLabel} Check your browser downloads.`, "success");
         showToast(selectedAudio === "without" ? "Downloaded without sound!" : "Download completed successfully!");
       }
 
