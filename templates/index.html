@@ -78,7 +78,7 @@
       </h1>
 
       <p class="hero-subtitle">
-        Paste any Instagram Reel, YouTube Video, Facebook Watch clip, or Pinterest pin. Download crystal-clear MP4 videos up to 2K or extract high-bitrate MP3 audio.
+        Paste any Instagram Reel, YouTube Video, Facebook Watch, Pinterest, X/Twitter, TikTok, or any web video link. Preview, open, or download crystal-clear MP4 & MP3.
       </p>
 
       <!-- URL Input Capsule -->
@@ -94,7 +94,7 @@
           <input
             id="url"
             type="url"
-            placeholder="Paste Instagram, YouTube, Facebook, or Pinterest link…"
+            placeholder="Paste any video or reel link (IG, YT, FB, X, TikTok, Web…)"
             required
             autocomplete="off"
             spellcheck="false"
@@ -155,6 +155,15 @@
           </svg>
           <span>Pinterest</span>
         </div>
+
+        <div class="platform-badge" data-platform="any">
+          <svg class="platform-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="2" y1="12" x2="22" y2="12"></line>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+          </svg>
+          <span>Any Video Link</span>
+        </div>
       </div>
 
       <p class="hero-disclaimer">
@@ -177,7 +186,9 @@
         <div class="preview-wrapper">
           <div class="preview-media">
             <img id="thumbnail" alt="Video thumbnail preview" loading="lazy">
-            <div class="preview-overlay">
+            <video id="preview-video" class="preview-video hidden" controls playsinline></video>
+            <button id="close-video-preview-btn" class="close-video-preview-btn hidden" type="button" title="Back to thumbnail" aria-label="Close video preview">✕</button>
+            <div class="preview-overlay" id="play-preview-btn" role="button" tabindex="0" title="Watch video preview or open reel">
               <span class="play-hint">
                 <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
               </span>
@@ -195,13 +206,23 @@
             <span class="live-tag">
               <span class="dot-blink"></span> READY TO DOWNLOAD
             </span>
-            <button id="copy-link-btn" class="text-action-btn" title="Copy video link">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-              </svg>
-              <span>Copy Link</span>
-            </button>
+            <div class="result-meta-actions">
+              <a id="open-link-btn" class="text-action-btn open-link-btn" href="#" target="_blank" rel="noopener noreferrer" title="Go to original video or reel">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                  <polyline points="15 3 21 3 21 9"></polyline>
+                  <line x1="10" y1="14" x2="21" y2="3"></line>
+                </svg>
+                <span>Open Video / Reel</span>
+              </a>
+              <button id="copy-link-btn" class="text-action-btn" title="Copy video link" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span>Copy Link</span>
+              </button>
+            </div>
           </div>
 
           <h2 id="title" class="video-title">Video title</h2>

@@ -21,6 +21,10 @@ document.addEventListener("DOMContentLoaded", () => {
   
   const resultBox = document.querySelector("#result");
   const thumbnailImg = document.querySelector("#thumbnail");
+  const previewVideo = document.querySelector("#preview-video");
+  const playPreviewBtn = document.querySelector("#play-preview-btn");
+  const closeVideoPreviewBtn = document.querySelector("#close-video-preview-btn");
+  const openLinkBtn = document.querySelector("#open-link-btn");
   const durationBadge = document.querySelector("#duration");
   const platformChip = document.querySelector("#platform-chip");
   const videoTitle = document.querySelector("#title");
@@ -491,6 +495,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // ==========================================================================
   function detectPlatform(url) {
     const lower = url.toLowerCase();
+    let anyKnownMatched = false;
     platformBadges.forEach(badge => {
       const p = badge.dataset.platform;
       let matched = false;
@@ -498,9 +503,68 @@ document.addEventListener("DOMContentLoaded", () => {
       if (p === "youtube" && (lower.includes("youtube.com") || lower.includes("youtu.be"))) matched = true;
       if (p === "facebook" && (lower.includes("facebook.com") || lower.includes("fb.watch"))) matched = true;
       if (p === "pinterest" && (lower.includes("pinterest.com") || lower.includes("pin.it"))) matched = true;
+      if (matched) anyKnownMatched = true;
+      if (p === "any") {
+        matched = !anyKnownMatched && /^https?:\/\/.+/.test(lower);
+      }
       badge.classList.toggle("active-platform", matched);
     });
   }
+
+  function resetVideoPreview() {
+    if (previewVideo) {
+      previewVideo.pause();
+      previewVideo.removeAttribute("src");
+      previewVideo.load();
+      previewVideo.classList.add("hidden");
+    }
+    if (closeVideoPreviewBtn) closeVideoPreviewBtn.classList.add("hidden");
+    if (playPreviewBtn) playPreviewBtn.classList.remove("hidden");
+    if (thumbnailImg && currentVideoData?.thumbnail) {
+      thumbnailImg.style.display = "block";
+    }
+  }
+
+  function openOriginalVideoLink() {
+    const target = currentVideoData?.webpage_url || currentUrl;
+    if (target) {
+      window.open(target, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  playPreviewBtn?.addEventListener("click", () => {
+    const streamUrl = currentVideoData?.preview_url;
+    if (streamUrl && previewVideo) {
+      previewVideo.src = streamUrl;
+      previewVideo.classList.remove("hidden");
+      if (thumbnailImg) thumbnailImg.style.display = "none";
+      if (playPreviewBtn) playPreviewBtn.classList.add("hidden");
+      if (closeVideoPreviewBtn) closeVideoPreviewBtn.classList.remove("hidden");
+      previewVideo.play().catch(() => {});
+    } else {
+      openOriginalVideoLink();
+      showToast("Opening original video / reel in a new tab…");
+    }
+  });
+
+  playPreviewBtn?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      playPreviewBtn.click();
+    }
+  });
+
+  previewVideo?.addEventListener("error", () => {
+    if (!previewVideo.classList.contains("hidden")) {
+      resetVideoPreview();
+      openOriginalVideoLink();
+      showToast("Stream blocked inline — opened original video/reel in a new tab.");
+    }
+  });
+
+  closeVideoPreviewBtn?.addEventListener("click", () => {
+    resetVideoPreview();
+  });
 
   urlInput.addEventListener("input", () => {
     const val = urlInput.value.trim();
@@ -513,6 +577,7 @@ document.addEventListener("DOMContentLoaded", () => {
     clearBtn.classList.add("hidden");
     detectPlatform("");
     clearStatus();
+    resetVideoPreview();
     resultBox.classList.add("hidden");
     urlInput.focus();
   });
@@ -584,11 +649,13 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       currentVideoData = data;
+      resetVideoPreview();
 
-      // Populate Title & Source
+      // Populate Title, Source & Open Link
       if (videoTitle) videoTitle.textContent = data.title || "Untitled Video";
       if (videoSource) videoSource.textContent = `${data.platform || "Direct Stream"} • Verified Stream Available`;
       if (platformChip) platformChip.textContent = data.platform || "Video";
+      if (openLinkBtn) openLinkBtn.href = data.webpage_url || currentUrl;
 
       // Populate Thumbnails
       if (data.thumbnail) {
@@ -1098,7 +1165,10 @@ document.addEventListener("DOMContentLoaded", () => {
               </div>
             </div>
           </div>
-          <button class="history-action-btn" data-url="${item.url}" type="button">Load</button>
+          <div class="result-meta-actions">
+            <a class="history-action-btn" href="${item.url}" target="_blank" rel="noopener noreferrer" title="Go to original video or reel">Open ↗</a>
+            <button class="history-action-btn" data-url="${item.url}" type="button">Load</button>
+          </div>
         </div>
       `;
     }).join("");

@@ -18,25 +18,15 @@ DOWNLOADS.mkdir(exist_ok=True)
 CACHE = ROOT / "cache"
 CACHE.mkdir(exist_ok=True)
 
-ALLOWED_HOSTS = {
-    "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be",
-    "instagram.com", "www.instagram.com",
-    "facebook.com", "www.facebook.com", "m.facebook.com", "fb.watch",
-    "pinterest.com", "www.pinterest.com", "m.pinterest.com", "pin.it"
-}
-
-
 def valid_url(raw):
     try:
         parsed = urlparse(raw.strip())
-        host = (parsed.hostname or "").lower()
+        host = (parsed.hostname or "").strip()
 
         return (
             parsed.scheme in ("http", "https")
-            and any(
-                host == domain or host.endswith("." + domain)
-                for domain in ALLOWED_HOSTS
-            )
+            and bool(host)
+            and ("." in host or host == "localhost")
         )
     except Exception:
         return False
@@ -53,7 +43,7 @@ def info():
     url = str(data.get("url", "")).strip()
 
     if not valid_url(url):
-        return jsonify(error="Enter a valid Instagram, Facebook, YouTube, or Pinterest URL."), 400
+        return jsonify(error="Enter a valid http:// or https:// video or reel URL."), 400
 
     cmd = [
         sys.executable, "-m", "yt_dlp",
@@ -84,10 +74,19 @@ def info():
 
         formats = []
         seen = set()
+        preview_url = None
+        fallback_preview_url = None
 
         for item in obj.get("formats", []):
-            if not item.get("url") or item.get("vcodec") in (None, "none"):
+            item_url = item.get("url")
+            if not item_url or item.get("vcodec") in (None, "none"):
                 continue
+
+            if item.get("ext") == "mp4" and item.get("protocol", "").startswith("http"):
+                if item.get("acodec") not in (None, "none"):
+                    preview_url = item_url
+                elif not fallback_preview_url:
+                    fallback_preview_url = item_url
 
             h = item.get("height")
             w = item.get("width")
@@ -102,14 +101,28 @@ def info():
                 })
                 seen.add(effective_res)
 
+        if not formats and (obj.get("url") or obj.get("height") or obj.get("width")):
+            h = obj.get("height")
+            w = obj.get("width")
+            effective_res = min(h, w) if (h and w) else (h or w or 720)
+            formats.append({
+                "height": effective_res,
+                "label": f"{effective_res}p"
+            })
+
         formats.sort(key=lambda item: item["height"], reverse=True)
+
+        if not preview_url:
+            preview_url = fallback_preview_url or obj.get("url")
 
         return jsonify({
             "title": obj.get("title") or "Video",
             "thumbnail": obj.get("thumbnail"),
             "duration": obj.get("duration"),
             "formats": formats,
-            "platform": obj.get("extractor_key") or "Video source"
+            "platform": obj.get("extractor_key") or "Video source",
+            "webpage_url": obj.get("webpage_url") or url,
+            "preview_url": preview_url,
         })
 
     except subprocess.TimeoutExpired:
